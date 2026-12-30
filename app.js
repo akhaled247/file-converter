@@ -1,8 +1,6 @@
 'use strict';
 
-/* ------------------------------------------------------------------ */
-/* Library URLs (loaded lazily, on first use, from CDNs)              */
-/* ------------------------------------------------------------------ */
+// Libraries load from CDNs only when a tool needs them.
 const LIBS = {
   pdfLib: 'https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js',
   pdfJs: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
@@ -12,8 +10,8 @@ const LIBS = {
   sheetjs: 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
 };
 
-/* FFmpeg.wasm 0.12 runs its core in a worker without SharedArrayBuffer,
-   so it works on GitHub Pages, which cannot send COOP/COEP headers. */
+// FFmpeg.wasm 0.12 does not need SharedArrayBuffer, so it works on
+// GitHub Pages, which cannot send COOP/COEP headers.
 const FFMPEG_ESM_URL = 'https://esm.sh/@ffmpeg/ffmpeg@0.12.15';
 const FFMPEG_UTIL_URL = 'https://esm.sh/@ffmpeg/util@0.12.2';
 const FFMPEG_WORKER_URL = 'https://esm.sh/@ffmpeg/ffmpeg@0.12.15/es2022/dist/esm/worker.bundle.mjs';
@@ -49,9 +47,7 @@ async function loadPdfJs() {
   return window.pdfjsLib;
 }
 
-/* ------------------------------------------------------------------ */
-/* State                                                              */
-/* ------------------------------------------------------------------ */
+// Files and results held in memory while the page is open.
 const state = { files: [], outputs: [], busy: false };
 let nextId = 1;
 
@@ -70,9 +66,7 @@ const els = {
   mediaFormat: $('mediaFormat'),
 };
 
-/* ------------------------------------------------------------------ */
-/* File classification                                                */
-/* ------------------------------------------------------------------ */
+// Which tool a file belongs to, based on its extension.
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'avif', 'svg', 'ico']);
 const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'oga', 'flac', 'm4a', 'aac', 'opus', 'aif', 'aiff']);
 const VIDEO_EXTS = new Set(['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', '3gp', 'mpeg', 'mpg']);
@@ -111,9 +105,7 @@ function formatBytes(bytes) {
   return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`;
 }
 
-/* ------------------------------------------------------------------ */
-/* Progress / logging / outputs                                       */
-/* ------------------------------------------------------------------ */
+// Progress messages, logging, and finished results.
 function setProgress(percent, message) {
   els.progressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
   if (message) els.statusText.textContent = message;
@@ -156,7 +148,7 @@ async function runJob(label, task) {
   } catch (err) {
     console.error(err);
     log(`Error: ${err.message || err}`);
-    setProgress(0, 'Stopped with an error — details below.');
+    setProgress(0, 'Stopped with an error. Details are below.');
   } finally {
     state.busy = false;
     document.querySelectorAll('button, select, input').forEach((el) => { el.disabled = false; });
@@ -164,9 +156,7 @@ async function runJob(label, task) {
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Rendering                                                          */
-/* ------------------------------------------------------------------ */
+// Show and hide tool cards for the current files.
 function renderFiles() {
   els.workspace.hidden = state.files.length === 0;
   els.fileList.innerHTML = '';
@@ -246,9 +236,7 @@ function renderOutputs() {
 
 function renderAll() { renderFiles(); renderControls(); }
 
-/* ------------------------------------------------------------------ */
-/* Adding / removing files                                            */
-/* ------------------------------------------------------------------ */
+// Add files from the picker, drag and drop, or paste.
 function addFiles(fileList) {
   for (const file of fileList) {
     const duplicate = state.files.some(
@@ -294,9 +282,7 @@ document.addEventListener('paste', (event) => {
   if (event.clipboardData?.files?.length) addFiles(event.clipboardData.files);
 });
 
-/* ------------------------------------------------------------------ */
-/* Image helpers                                                      */
-/* ------------------------------------------------------------------ */
+// Decode images and draw them to a canvas.
 function loadImage(file) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -331,9 +317,7 @@ async function rasterizeImage(file, maxDimension = 0) {
   return canvas;
 }
 
-/* ------------------------------------------------------------------ */
-/* Image conversions                                                  */
-/* ------------------------------------------------------------------ */
+// PNG, JPG, and WebP conversion, with optional resizing.
 const IMAGE_MIME = { png: 'image/png', jpeg: 'image/jpeg', webp: 'image/webp' };
 const IMAGE_EXT_OUT = { png: 'png', jpeg: 'jpg', webp: 'webp' };
 
@@ -368,9 +352,7 @@ $('convertImagesBtn').addEventListener('click', () => runJob('Converting images�
   }
 }));
 
-/* ------------------------------------------------------------------ */
-/* PDF tools                                                          */
-/* ------------------------------------------------------------------ */
+// PDF tools.
 async function openPdf(file) {
   const pdfjs = await loadPdfJs();
   return pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
@@ -502,9 +484,7 @@ $('imagesToPdfBtn').addEventListener('click', () => runJob('Building PDF from im
   addOutput(new Blob([await doc.save()], { type: 'application/pdf' }), 'images.pdf');
 }));
 
-/* ------------------------------------------------------------------ */
-/* Archives                                                           */
-/* ------------------------------------------------------------------ */
+// ZIP creation and extraction.
 $('zipSelectedBtn').addEventListener('click', () => runJob('Creating ZIP…', async () => {
   const JSZip = await loadJsZip();
   const zip = new JSZip();
@@ -536,9 +516,7 @@ $('extractZipBtn').addEventListener('click', () => runJob('Extracting ZIP…', a
   }
 }));
 
-/* ------------------------------------------------------------------ */
-/* Audio / video via ffmpeg.wasm                                      */
-/* ------------------------------------------------------------------ */
+// FFmpeg.wasm. The core downloads once, on first use.
 let ffmpegInstance = null;
 
 async function ensureFfmpeg() {
@@ -613,9 +591,7 @@ $('convertMediaBtn').addEventListener('click', () => runJob('Converting media…
   }
 }));
 
-/* ------------------------------------------------------------------ */
-/* CSV helpers                                                        */
-/* ------------------------------------------------------------------ */
+// A small CSV reader and writer. SheetJS handles spreadsheets.
 function parseCsv(text) {
   const rows = [];
   let row = [];
@@ -672,9 +648,7 @@ function objectsToCsv(rows) {
   return lines.join('\n');
 }
 
-/* ------------------------------------------------------------------ */
-/* Documents & data                                                   */
-/* ------------------------------------------------------------------ */
+// DOCX, spreadsheet, JSON, and CSV conversions.
 $('convertDocsBtn').addEventListener('click', () => runJob('Converting documents…', async () => {
   const docs = state.files.map((e) => e.file).filter((f) => ['docx', 'sheet'].includes(categoryOf(f)));
   for (const file of docs) {
@@ -725,9 +699,7 @@ $('convertTextBtn').addEventListener('click', () => runJob('Converting data file
   }
 }));
 
-/* ------------------------------------------------------------------ */
-/* Download all outputs                                               */
-/* ------------------------------------------------------------------ */
+// Put all current results in one ZIP and download it.
 $('downloadAllBtn').addEventListener('click', () => runJob('Packing results…', async () => {
   const JSZip = await loadJsZip();
   const zip = new JSZip();

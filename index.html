@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Convert images, PDFs, audio, video, documents and archives entirely in your browser. No uploads, no account, no server-side rate limits.">
-  <title>File Converter — runs entirely in your browser</title>
+  <title>File Converter: runs in your browser</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -18,8 +18,8 @@
       </div>
       <h1>Convert files privately, right in your browser.</h1>
       <p class="hero-sub">
-        Drop in images, PDFs, audio, video, documents or archives. Everything is processed
-        on your own device — the only limits are its memory and patience, not a server's quota.
+        Drop in images, PDFs, audio, video, documents or archives. Processing happens
+        on your own device, so there is no server quota. Memory and time are the limits.
       </p>
     </div>
   </header>
@@ -113,8 +113,9 @@
         <article class="card" id="mediaCard" hidden>
           <h3>Audio &amp; video</h3>
           <p class="card-note">
-            Runs on a WebAssembly build of FFmpeg loaded on first use (~25&nbsp;MB download, then cached).
-            Single-threaded on GitHub Pages, so long conversions are slow but unlimited.
+            Uses FFmpeg compiled to WebAssembly. The core is about 25&nbsp;MB and downloads on
+            first use, then stays cached. It runs single-threaded on GitHub Pages, so long
+            conversions can be slow, but there is no conversion limit.
           </p>
           <div class="field-row">
             <label>Convert to
@@ -171,16 +172,16 @@
 
     <section class="features">
       <div class="feature">
-        <h3>Nothing leaves your device</h3>
-        <p>Files are read locally and converted in the tab. Only the converter libraries themselves are downloaded from CDNs.</p>
+        <h3>Your files stay put</h3>
+        <p>The page reads each file locally and converts it in the tab. Only the converter libraries are downloaded.</p>
       </div>
       <div class="feature">
         <h3>No server quotas</h3>
-        <p>There is no upload queue and no per-hour conversion limit. Batch size is bounded by your browser’s memory.</p>
+        <p>There is no upload queue and no hourly limit. How much you can batch at once depends on your browser's memory.</p>
       </div>
       <div class="feature">
-        <h3>Honest limitations</h3>
-        <p>Very large files can exhaust tab memory, HEIC photos may not decode outside Safari, and PDF→Word layout conversion is deliberately not offered — it needs a server.</p>
+        <h3>Limits</h3>
+        <p>Very large files can exhaust tab memory. HEIC photos may not decode outside Safari. PDF to Word conversion is not included because it needs a server.</p>
       </div>
     </section>
   </main>

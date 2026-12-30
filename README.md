@@ -1,56 +1,56 @@
 # File Converter
 
-A static, browser-based file converter. Everything runs locally in the
-browser tab — files are never uploaded, there is no account, and there are
-no server-side rate limits or queues. Outputs exist only until you close
-the tab, so download them when prompted.
+This is a static file converter that runs in your browser. Files are not
+uploaded, and there is no account, queue, or rate limit. Results stay in
+the open tab, so download them before closing it.
 
-## Tools
+## What it does
 
-- **Images** — PNG/JPG/WebP conversion, resizing, quality control
-- **PDF** — merge, rotate, split into single pages, pages → PNG/JPG,
-  text extraction, images → PDF
-- **Audio & video** — format conversion and soundtrack extraction via
-  FFmpeg compiled to WebAssembly
-- **Archives** — create ZIPs, extract ZIP contents
-- **Documents & data** — DOCX → text, spreadsheets → CSV, JSON formatting,
-  CSV ⇄ JSON, CSV → XLSX
+- Images: convert between PNG, JPG, and WebP, resize, and set quality.
+- PDFs: merge, rotate, split into single pages, render pages as PNG or
+  JPG, extract text, or combine images into one PDF.
+- Audio and video: convert formats, or pull the soundtrack out of a
+  video, using FFmpeg compiled to WebAssembly.
+- Archives: create ZIP files and extract the contents of a ZIP.
+- Documents and data: DOCX to text, spreadsheets to CSV, JSON formatting,
+  CSV to JSON, JSON arrays to CSV, and CSV to XLSX.
 
-## Limitations
+## Limits
 
-- Conversions run on your device, so very large files (multi-GB video,
-  hundreds of pages at high resolution) are bounded by browser memory.
-- The FFmpeg build used on GitHub Pages is single-threaded (Pages cannot
-  send the COOP/COEP headers the multi-threaded build requires), so video
-  conversion is slower than native FFmpeg. The ~25 MB core downloads on
-  first media conversion and is cached afterwards.
-- HEIC photos decode only in browsers that support them (e.g. Safari).
+- Large jobs are bounded by browser memory. A multi-GB video or hundreds
+  of pages at high resolution can exhaust a tab.
+- On GitHub Pages, FFmpeg runs single-threaded because Pages cannot send
+  the COOP/COEP headers the multi-threaded build requires. Video
+  conversion is therefore slower than native FFmpeg. The roughly 25 MB
+  core downloads on first media conversion and stays cached.
+- HEIC photos only decode in browsers that support them, such as Safari.
 - Animated images convert from their first frame.
-- PDF → Word/Excel is intentionally not offered: acceptable output needs
+- There is no PDF to Word or Excel conversion. Acceptable results need
   a server-side engine such as LibreOffice.
 
 ## Deploying on GitHub Pages
 
 1. Push this repository to GitHub.
-2. In the repo, open **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**,
-   select `main` and `/ (root)`, then save.
+2. In the repo, open Settings, then Pages.
+3. Under Build and deployment, select Deploy from a branch. Choose
+   `main` and `/ (root)`, then save.
 4. Your site will be live at `https://<username>.github.io/<repo>/`.
 
-The site also works behind a custom domain (for example proxied through
-Cloudflare); no build step or configuration is required.
+The site also works behind a custom domain (for example, one proxied
+through Cloudflare). No build step or configuration is required.
 
 ## How it works
 
-Plain HTML/CSS/JS (`index.html`, `styles.css`, `app.js`) with libraries
-loaded lazily from CDNs on first use:
+The converter is plain HTML, CSS, and JavaScript (`index.html`,
+`styles.css`, `app.js`). Libraries load from CDNs the first time a tool
+needs them:
 
-- [pdf-lib](https://github.com/Hopding/pdf-lib) — PDF manipulation
-- [PDF.js](https://mozilla.github.io/pdf.js/) — PDF rendering/text
-- [FFmpeg.wasm](https://ffmpegwasm.netlify.app/) — media conversion
-- [JSZip](https://stuk.github.io/jszip/) — archives
-- [Mammoth](https://github.com/mwilliamson/mammoth.js) — DOCX → text
-- [SheetJS](https://sheetjs.com/) — spreadsheet reading/writing
+- [pdf-lib](https://github.com/Hopding/pdf-lib): PDF manipulation
+- [PDF.js](https://mozilla.github.io/pdf.js/): PDF rendering and text
+- [FFmpeg.wasm](https://ffmpegwasm.netlify.app/): media conversion
+- [JSZip](https://stuk.github.io/jszip/): archives
+- [Mammoth](https://github.com/mwilliamson/mammoth.js): DOCX to text
+- [SheetJS](https://sheetjs.com/): spreadsheet reading and writing
 
-Because libraries come from CDNs, the CDN sees ordinary asset requests
-(IP address, timing) — but never your files.
+CDNs see the asset requests themselves (IP address and timing), but not
+your files.
