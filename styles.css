@@ -115,7 +115,7 @@ a:hover { color: var(--link-hover); outline: 0; }
   white-space: nowrap;
 }
 
-/* Hero band, modeled on the aakhaled.com home hero */
+/* Hero band */
 .hero {
   position: relative;
   width: 100%;
@@ -124,12 +124,7 @@ a:hover { color: var(--link-hover); outline: 0; }
   place-items: center;
   overflow: hidden;
   color: #eee;
-  background-color: #0d3d5c;
-  background-image:
-    linear-gradient(rgba(16, 130, 172, 0.5), rgba(4, 45, 74, 0.62)),
-    radial-gradient(ellipse at 20% 15%, #3d7186 0%, #173f59 55%, #0a2c44 100%);
-  background-size: cover;
-  background-position: center;
+  background-color: #125d7c;
   animation: intro 0.3s both;
   animation-delay: 0.25s;
 }
