@@ -28,17 +28,6 @@ the open tab, so download them before closing it.
 - There is no PDF to Word or Excel conversion. Acceptable results need
   a server-side engine such as LibreOffice.
 
-## Deploying on GitHub Pages
-
-1. Push this repository to GitHub.
-2. In the repo, open Settings, then Pages.
-3. Under Build and deployment, select Deploy from a branch. Choose
-   `main` and `/ (root)`, then save.
-4. Your site will be live at `https://<username>.github.io/<repo>/`.
-
-The site also works behind a custom domain (for example, one proxied
-through Cloudflare). No build step or configuration is required.
-
 ## How it works
 
 The converter is plain HTML, CSS, and JavaScript (`index.html`,
