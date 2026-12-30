@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Convert images, PDFs, audio, video, documents and archives entirely in your browser. No uploads, no account, no server-side rate limits.">
+  <title>File Converter — runs entirely in your browser</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand-row">
+        <span class="brand-mark" aria-hidden="true">⇄</span>
+        <span class="brand-name">File Converter</span>
+        <span class="badge">No uploads · No account · No queue limits</span>
+      </div>
+      <h1>Convert files privately, right in your browser.</h1>
+      <p class="hero-sub">
+        Drop in images, PDFs, audio, video, documents or archives. Everything is processed
+        on your own device — the only limits are its memory and patience, not a server's quota.
+      </p>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="dropzone" tabindex="0" aria-label="File drop zone">
+      <input id="fileInput" type="file" multiple hidden>
+      <div class="drop-icon" aria-hidden="true">⇪</div>
+      <h2>Drop files here</h2>
+      <p>or</p>
+      <button type="button" id="browseBtn" class="btn primary">Choose files</button>
+      <p class="hint">
+        Images, PDFs, audio, video, ZIP, Word, spreadsheets, JSON, CSV and text.
+        You can also paste files with Ctrl+V.
+      </p>
+    </section>
+
+    <section id="workspace" hidden>
+      <div class="section-head">
+        <h2>Selected files</h2>
+        <button type="button" id="clearBtn" class="btn ghost">Clear all</button>
+      </div>
+      <ul id="fileList" class="file-list"></ul>
+
+      <div class="tool-grid">
+        <article class="card" id="imageCard" hidden>
+          <h3>Images</h3>
+          <div class="field-row">
+            <label>Format
+              <select id="imageFormat">
+                <option value="png">PNG</option>
+                <option value="jpeg" selected>JPG</option>
+                <option value="webp">WebP</option>
+              </select>
+            </label>
+            <label>Resize
+              <select id="imageScale">
+                <option value="1" selected>100%</option>
+                <option value="0.75">75%</option>
+                <option value="0.5">50%</option>
+                <option value="0.25">25%</option>
+              </select>
+            </label>
+            <label>Quality
+              <input type="range" id="imageQuality" min="10" max="100" value="92">
+              <output id="imageQualityOut">92%</output>
+            </label>
+          </div>
+          <button type="button" id="convertImagesBtn" class="btn primary">Convert images</button>
+          <p class="card-note">Animated GIFs and WebPs convert from their first frame.</p>
+        </article>
+
+        <article class="card" id="pdfCard" hidden>
+          <h3>PDF</h3>
+          <div class="btn-row">
+            <button type="button" id="mergePdfsBtn" class="btn primary">Merge PDFs</button>
+            <button type="button" id="imagesToPdfBtn" class="btn">Images → one PDF</button>
+          </div>
+          <div class="field-row">
+            <label>Rotate by
+              <select id="rotateDegrees">
+                <option value="90">90°</option>
+                <option value="180">180°</option>
+                <option value="270">270°</option>
+              </select>
+            </label>
+            <button type="button" id="rotatePdfsBtn" class="btn">Apply rotation</button>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="splitPdfBtn" class="btn">Split into single pages (ZIP)</button>
+            <button type="button" id="extractTextBtn" class="btn">PDF → text</button>
+          </div>
+          <div class="field-row">
+            <label>Pages as images
+              <select id="pdfImageFormat">
+                <option value="png">PNG</option>
+                <option value="jpeg" selected>JPG</option>
+              </select>
+            </label>
+            <label>Resolution
+              <select id="pdfImageScale">
+                <option value="1">1×</option>
+                <option value="2" selected>2×</option>
+                <option value="3">3×</option>
+              </select>
+            </label>
+            <button type="button" id="pdfToImagesBtn" class="btn">Render pages</button>
+          </div>
+        </article>
+
+        <article class="card" id="mediaCard" hidden>
+          <h3>Audio &amp; video</h3>
+          <p class="card-note">
+            Runs on a WebAssembly build of FFmpeg loaded on first use (~25&nbsp;MB download, then cached).
+            Single-threaded on GitHub Pages, so long conversions are slow but unlimited.
+          </p>
+          <div class="field-row">
+            <label>Convert to
+              <select id="mediaFormat"></select>
+            </label>
+            <label>Audio bitrate
+              <select id="mediaBitrate">
+                <option value="320k">320 kbps</option>
+                <option value="192k" selected>192 kbps</option>
+                <option value="128k">128 kbps</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" id="convertMediaBtn" class="btn primary">Convert media</button>
+          <p class="card-note">Choosing an audio format for a video file extracts its soundtrack.</p>
+        </article>
+
+        <article class="card" id="archiveCard">
+          <h3>Archives</h3>
+          <div class="btn-row">
+            <button type="button" id="zipSelectedBtn" class="btn primary">ZIP selected files</button>
+            <button type="button" id="extractZipBtn" class="btn" hidden>Extract ZIP</button>
+          </div>
+          <p class="card-note">Extraction lists every file inside the ZIP as a separate download.</p>
+        </article>
+
+        <article class="card" id="docsCard" hidden>
+          <h3>Documents &amp; data</h3>
+          <div class="btn-row">
+            <button type="button" id="convertDocsBtn" class="btn primary">Documents → text / CSV</button>
+            <button type="button" id="convertTextBtn" class="btn">Format &amp; convert JSON / CSV</button>
+          </div>
+          <p class="card-note">
+            Word (.docx) → text, spreadsheets → CSV, JSON pretty-printing,
+            CSV ⇄ JSON, and CSV → XLSX.
+          </p>
+        </article>
+      </div>
+    </section>
+
+    <section id="progressWrap" class="progress-wrap" hidden>
+      <div class="progress-track"><div id="progressBar"></div></div>
+      <p id="statusText" role="status" aria-live="polite"></p>
+      <ul id="logList" class="log-list"></ul>
+    </section>
+
+    <section id="outputs" hidden>
+      <div class="section-head">
+        <h2>Results</h2>
+        <button type="button" id="downloadAllBtn" class="btn primary">Download all as ZIP</button>
+      </div>
+      <ul id="outputList" class="file-list"></ul>
+    </section>
+
+    <section class="features">
+      <div class="feature">
+        <h3>Nothing leaves your device</h3>
+        <p>Files are read locally and converted in the tab. Only the converter libraries themselves are downloaded from CDNs.</p>
+      </div>
+      <div class="feature">
+        <h3>No server quotas</h3>
+        <p>There is no upload queue and no per-hour conversion limit. Batch size is bounded by your browser’s memory.</p>
+      </div>
+      <div class="feature">
+        <h3>Honest limitations</h3>
+        <p>Very large files can exhaust tab memory, HEIC photos may not decode outside Safari, and PDF→Word layout conversion is deliberately not offered — it needs a server.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Static site · works on GitHub Pages · outputs exist only until you close the tab.</p>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
