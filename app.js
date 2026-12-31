@@ -61,6 +61,7 @@ const els = {
   outputList: $('outputList'),
   progressWrap: $('progressWrap'),
   progressBar: $('progressBar'),
+  progressTrack: $('progressTrack'),
   statusText: $('statusText'),
   logList: $('logList'),
   mediaFormat: $('mediaFormat'),
@@ -106,9 +107,39 @@ function formatBytes(bytes) {
 }
 
 // Progress messages, logging, and finished results.
-function setProgress(percent, message) {
-  els.progressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+function setProgress(percent, message, indeterminate = false) {
+  const bar = els.progressBar;
+  bar.classList.toggle('indeterminate', indeterminate);
+  if (indeterminate) {
+    bar.style.width = '';
+    els.progressTrack.removeAttribute('aria-valuenow');
+  } else {
+    const clamped = Math.max(0, Math.min(100, Math.round(percent || 0)));
+    bar.style.width = `${clamped}%`;
+    els.progressTrack.setAttribute('aria-valuenow', String(clamped));
+  }
   if (message) els.statusText.textContent = message;
+}
+
+let progressTimer = null;
+
+function stopElapsedTimer() {
+  if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+}
+
+function startElapsedTimer(label) {
+  stopElapsedTimer();
+  const started = Date.now();
+  const tick = () => {
+    const seconds = Math.round((Date.now() - started) / 1000);
+    setProgress(null, `${label} ${seconds}s elapsed…`, true);
+  };
+  tick();
+  progressTimer = setInterval(tick, 1000);
+}
+
+function yieldToBrowser() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 function log(message) {
   const li = document.createElement('li');
@@ -138,7 +169,7 @@ function downloadBlob(blob, name) {
 async function runJob(label, task) {
   if (state.busy) return;
   state.busy = true;
-  document.querySelectorAll('button, select, input').forEach((el) => { el.disabled = true; });
+  document.querySelectorAll('button, select, input, textarea').forEach((el) => { if (el.id !== 'themeToggle' && !el.classList.contains('tab-btn')) el.disabled = true; });
   showProgress();
   els.logList.innerHTML = '';
   setProgress(0, label);
@@ -150,8 +181,9 @@ async function runJob(label, task) {
     log(`Error: ${err.message || err}`);
     setProgress(0, 'Stopped with an error. Details are below.');
   } finally {
+    stopElapsedTimer();
     state.busy = false;
-    document.querySelectorAll('button, select, input').forEach((el) => { el.disabled = false; });
+    document.querySelectorAll('button, select, input, textarea').forEach((el) => { if (el.id !== 'themeToggle' && !el.classList.contains('tab-btn')) el.disabled = false; });
     renderControls();
   }
 }
@@ -330,6 +362,7 @@ $('convertImagesBtn').addEventListener('click', () => runJob('Converting images�
   const images = filesOf('image');
   let done = 0;
   for (const file of images) {
+    setProgress((done / images.length) * 100, `Converting ${file.name}… (${done + 1}/${images.length})`);
     try {
       const img = await loadImage(file);
       const canvas = document.createElement('canvas');
@@ -363,6 +396,7 @@ $('mergePdfsBtn').addEventListener('click', () => runJob('Merging PDFs…', asyn
   const merged = await PDFDocument.create();
   const pdfs = filesOf('pdf');
   for (let i = 0; i < pdfs.length; i++) {
+    setProgress((i / pdfs.length) * 100, `Merging ${pdfs[i].name}… (${i + 1}/${pdfs.length})`);
     const doc = await PDFDocument.load(await pdfs[i].arrayBuffer());
     const pages = await merged.copyPages(doc, doc.getPageIndices());
     pages.forEach((p) => merged.addPage(p));
@@ -378,6 +412,7 @@ $('rotatePdfsBtn').addEventListener('click', () => runJob('Rotating PDFs…', as
   const delta = Number($('rotateDegrees').value);
   const pdfs = filesOf('pdf');
   for (let i = 0; i < pdfs.length; i++) {
+    setProgress((i / pdfs.length) * 100, `Rotating ${pdfs[i].name}… (${i + 1}/${pdfs.length})`);
     try {
       const doc = await PDFDocument.load(await pdfs[i].arrayBuffer());
       for (const page of doc.getPages()) {
@@ -387,7 +422,7 @@ $('rotatePdfsBtn').addEventListener('click', () => runJob('Rotating PDFs…', as
         `${baseOf(pdfs[i].name)}-rotated${delta}.pdf`);
       log(`Rotated ${pdfs[i].name}`);
     } catch (err) { log(`Skipped ${pdfs[i].name}: ${err.message}`); }
-    setProgress(((i + 1) / pdfs.length) * 100, 'Rotating…');
+    setProgress(((i + 1) / pdfs.length) * 100, `Rotating… ${i + 1}/${pdfs.length}`);
   }
 }));
 
@@ -395,24 +430,41 @@ $('splitPdfBtn').addEventListener('click', () => runJob('Splitting PDFs…', asy
   const { PDFDocument } = await loadPdfLib();
   const JSZip = await loadJsZip();
   const pdfs = filesOf('pdf');
+  const loaded = [];
   for (let i = 0; i < pdfs.length; i++) {
+    setProgress((i / pdfs.length) * 100, `Reading ${pdfs[i].name}… (${i + 1}/${pdfs.length})`, true);
     try {
-      const doc = await PDFDocument.load(await pdfs[i].arrayBuffer());
-      if (doc.getPageCount() === 1) {
-        addOutput(new Blob([await doc.save()], { type: 'application/pdf' }), pdfs[i].name);
-        continue;
-      }
-      const zip = new JSZip();
-      for (let p = 0; p < doc.getPageCount(); p++) {
-        const single = await PDFDocument.create();
-        const [page] = await single.copyPages(doc, [p]);
-        single.addPage(page);
-        zip.file(`page-${String(p + 1).padStart(3, '0')}.pdf`, await single.save());
-      }
-      addOutput(await zip.generateAsync({ type: 'blob' }), `${baseOf(pdfs[i].name)}-pages.zip`);
-      log(`Split ${pdfs[i].name} into ${doc.getPageCount()} pages`);
+      loaded.push({ file: pdfs[i], doc: await PDFDocument.load(await pdfs[i].arrayBuffer()) });
     } catch (err) { log(`Skipped ${pdfs[i].name}: ${err.message}`); }
-    setProgress(((i + 1) / pdfs.length) * 100, 'Splitting…');
+  }
+  const totalPages = loaded.reduce((sum, e) => sum + e.doc.getPageCount(), 0);
+  if (!totalPages) throw new Error('No readable PDFs were found.');
+  let pagesDone = 0;
+  for (const { file, doc } of loaded) {
+    const count = doc.getPageCount();
+    if (count === 1) {
+      addOutput(new Blob([await doc.save()], { type: 'application/pdf' }), file.name);
+      pagesDone++;
+      setProgress((pagesDone / totalPages) * 100, `Split ${file.name}… ${pagesDone}/${totalPages} pages`);
+      continue;
+    }
+    const zip = new JSZip();
+    const base = pagesDone / totalPages;
+    for (let p = 0; p < count; p++) {
+      setProgress(((pagesDone + p) / totalPages) * 100, `Splitting ${file.name}… page ${p + 1}/${count}`);
+      const single = await PDFDocument.create();
+      const [page] = await single.copyPages(doc, [p]);
+      single.addPage(page);
+      zip.file(`page-${String(p + 1).padStart(3, '0')}.pdf`, await single.save());
+    }
+    pagesDone += count;
+    const segment = count / totalPages;
+    const blob = await zip.generateAsync({ type: 'blob' }, (meta) => {
+      setProgress((base + (meta.percent / 100) * segment) * 100, `Packing pages from ${file.name}… ${Math.round(meta.percent)}%`);
+    });
+    addOutput(blob, `${baseOf(file.name)}-pages.zip`);
+    log(`Split ${file.name} into ${count} pages`);
+    setProgress((pagesDone / totalPages) * 100, `Split ${file.name}… ${pagesDone}/${totalPages} pages`);
   }
 }));
 
@@ -421,10 +473,18 @@ $('pdfToImagesBtn').addEventListener('click', () => runJob('Rendering PDF pages�
   const scale = parseFloat($('pdfImageScale').value);
   const quality = Number($('imageQuality').value) / 100;
   const pdfs = filesOf('pdf');
-  for (const file of pdfs) {
+  const loaded = [];
+  for (let i = 0; i < pdfs.length; i++) {
+    setProgress((i / pdfs.length) * 100, `Reading ${pdfs[i].name}… (${i + 1}/${pdfs.length})`, true);
+    try { loaded.push({ file: pdfs[i], doc: await openPdf(pdfs[i]) }); }
+    catch (err) { log(`Skipped ${pdfs[i].name}: ${err.message}`); }
+  }
+  const totalPages = loaded.reduce((sum, e) => sum + e.doc.numPages, 0);
+  let pagesDone = 0;
+  for (const { file, doc } of loaded) {
     try {
-      const doc = await openPdf(file);
       for (let p = 1; p <= doc.numPages; p++) {
+        setProgress((pagesDone / totalPages) * 100, `Rendering ${file.name}… page ${p}/${doc.numPages}`);
         const page = await doc.getPage(p);
         const viewport = page.getViewport({ scale });
         const canvas = document.createElement('canvas');
@@ -435,7 +495,8 @@ $('pdfToImagesBtn').addEventListener('click', () => runJob('Rendering PDF pages�
         await page.render({ canvasContext: ctx, viewport }).promise;
         const blob = await canvasToBlob(canvas, IMAGE_MIME[format], quality);
         addOutput(blob, `${baseOf(file.name)}-page-${String(p).padStart(3, '0')}.${IMAGE_EXT_OUT[format]}`);
-        setProgress((p / doc.numPages) * 100, `Rendering ${file.name}… page ${p}/${doc.numPages}`);
+        pagesDone++;
+        setProgress((pagesDone / totalPages) * 100, `Rendering ${file.name}… page ${p}/${doc.numPages}`);
       }
       log(`Rendered ${file.name}`);
     } catch (err) { log(`Skipped ${file.name}: ${err.message}`); }
@@ -444,19 +505,28 @@ $('pdfToImagesBtn').addEventListener('click', () => runJob('Rendering PDF pages�
 
 $('extractTextBtn').addEventListener('click', () => runJob('Extracting text…', async () => {
   const pdfs = filesOf('pdf');
+  const loaded = [];
   for (let i = 0; i < pdfs.length; i++) {
+    setProgress((i / pdfs.length) * 100, `Reading ${pdfs[i].name}… (${i + 1}/${pdfs.length})`, true);
+    try { loaded.push({ file: pdfs[i], doc: await openPdf(pdfs[i]) }); }
+    catch (err) { log(`Skipped ${pdfs[i].name}: ${err.message}`); }
+  }
+  const totalPages = loaded.reduce((sum, e) => sum + e.doc.numPages, 0);
+  let pagesDone = 0;
+  for (const { file, doc } of loaded) {
     try {
-      const doc = await openPdf(pdfs[i]);
       const pages = [];
       for (let p = 1; p <= doc.numPages; p++) {
+        setProgress((pagesDone / totalPages) * 100, `Extracting text from ${file.name}… page ${p}/${doc.numPages}`);
         const content = await (await doc.getPage(p)).getTextContent();
         pages.push(content.items.map((item) => item.str).join(' '));
+        pagesDone++;
       }
       addOutput(new Blob([pages.join('\n\n')], { type: 'text/plain;charset=utf-8' }),
-        `${baseOf(pdfs[i].name)}.txt`);
-      log(`Extracted text from ${pdfs[i].name}`);
-    } catch (err) { log(`Skipped ${pdfs[i].name}: ${err.message}`); }
-    setProgress(((i + 1) / pdfs.length) * 100, 'Extracting text…');
+        `${baseOf(file.name)}.txt`);
+      log(`Extracted text from ${file.name}`);
+      setProgress((pagesDone / totalPages) * 100, `Extracted text from ${file.name}… ${pagesDone}/${totalPages} pages`);
+    } catch (err) { log(`Skipped ${file.name}: ${err.message}`); }
   }
 }));
 
@@ -465,6 +535,7 @@ $('imagesToPdfBtn').addEventListener('click', () => runJob('Building PDF from im
   const doc = await PDFDocument.create();
   const images = filesOf('image');
   for (let i = 0; i < images.length; i++) {
+    setProgress((i / images.length) * 100, `Adding ${images[i].name}… (${i + 1}/${images.length})`);
     try {
       const raw = new Uint8Array(await images[i].arrayBuffer());
       let embedded;
@@ -489,35 +560,54 @@ $('zipSelectedBtn').addEventListener('click', () => runJob('Creating ZIP…', as
   const JSZip = await loadJsZip();
   const zip = new JSZip();
   const used = new Set();
-  for (const entry of state.files) {
+  for (let i = 0; i < state.files.length; i++) {
+    const entry = state.files[i];
+    setProgress((i / state.files.length) * 20, `Adding ${entry.file.name}… (${i + 1}/${state.files.length})`);
     let name = entry.file.name;
     let n = 1;
     while (used.has(name)) { used.add(name); name = `${baseOf(entry.file.name)}-${n++}.${extOf(entry.file.name)}`; }
     used.add(name);
     zip.file(name, entry.file);
   }
-  addOutput(await zip.generateAsync({ type: 'blob' }), 'selected-files.zip');
+  const blob = await zip.generateAsync({ type: 'blob' }, (meta) => {
+    setProgress(20 + meta.percent * 0.8, `Creating ZIP… ${Math.round(meta.percent)}%`);
+  });
+  addOutput(blob, 'selected-files.zip');
   log(`Zipped ${state.files.length} file(s)`);
 }));
 
 $('extractZipBtn').addEventListener('click', () => runJob('Extracting ZIP…', async () => {
   const JSZip = await loadJsZip();
   const zips = filesOf('zip');
-  for (const file of zips) {
+  const loaded = [];
+  let total = 0;
+  for (let i = 0; i < zips.length; i++) {
+    setProgress((i / zips.length) * 20, `Reading ${zips[i].name}… (${i + 1}/${zips.length})`, true);
     try {
-      const zip = await JSZip.loadAsync(file);
+      const zip = await JSZip.loadAsync(zips[i]);
       const names = Object.values(zip.files).filter((f) => !f.dir).map((f) => f.name).sort();
+      loaded.push({ file: zips[i], zip, names });
+      total += names.length;
+    } catch (err) { log(`Skipped ${zips[i].name}: ${err.message}`); }
+  }
+  let done = 0;
+  for (const { file, zip, names } of loaded) {
+    try {
       for (const name of names) {
+        setProgress((done / total) * 100, `Extracting ${name} from ${file.name}… (${done + 1}/${total})`);
         const blob = await zip.file(name).async('blob');
         addOutput(blob, `${baseOf(file.name)}__${name.replaceAll('/', '__')}`);
+        done++;
       }
       log(`Extracted ${names.length} file(s) from ${file.name}`);
+      setProgress((done / total) * 100, `Extracting… ${done}/${total} files`);
     } catch (err) { log(`Skipped ${file.name}: ${err.message}`); }
   }
 }));
 
 // FFmpeg.wasm. The core downloads once, on first use.
 let ffmpegInstance = null;
+let ffmpegProgressCallback = null;
 
 async function ensureFfmpeg() {
   if (ffmpegInstance) return ffmpegInstance;
@@ -527,9 +617,9 @@ async function ensureFfmpeg() {
   ]);
   ffmpegInstance = new FFmpeg();
   ffmpegInstance.on('progress', ({ progress }) => {
-    if (progress >= 0) setProgress(Math.round(progress * 100), 'Converting with FFmpeg…');
+    if (progress >= 0 && ffmpegProgressCallback) ffmpegProgressCallback(progress);
   });
-  setProgress(2, 'Loading FFmpeg core (~25 MB, first use only)…');
+  setProgress(null, 'Loading FFmpeg core (~25 MB, first use only)…', true);
   await ffmpegInstance.load({
     classWorkerURL: await toBlobURL(FFMPEG_WORKER_URL, 'text/javascript'),
     coreURL: await toBlobURL(`${FFMPEG_CORE_BASE}/ffmpeg-core.js`, 'text/javascript'),
@@ -570,11 +660,19 @@ $('convertMediaBtn').addEventListener('click', () => runJob('Converting media…
     const file = media[i];
     const cat = categoryOf(file);
     const allowed = cat === 'audio' ? AUDIO_OUT : VIDEO_OUT;
-    if (!allowed.has(target)) { log(`Skipped ${file.name}: cannot convert ${cat} to ${target}`); continue; }
+    setProgress((i / media.length) * 100, `Converting ${file.name}… (${i + 1}/${media.length})`);
+    if (!allowed.has(target)) {
+      log(`Skipped ${file.name}: cannot convert ${cat} to ${target}`);
+      setProgress(((i + 1) / media.length) * 100, `Converting media… ${i + 1}/${media.length}`);
+      continue;
+    }
     const input = `input${i}.${extOf(file.name) || (cat === 'audio' ? 'mp3' : 'mp4')}`;
     const output = `output${i}.${target}`;
     try {
       await ffmpeg.writeFile(input, new Uint8Array(await file.arrayBuffer()));
+      ffmpegProgressCallback = (p) => {
+        setProgress(((i + p) / media.length) * 100, `Converting ${file.name}… ${Math.round(p * 100)}%`);
+      };
       const code = await ffmpeg.exec(mediaArgs(target, bitrate, input, output));
       if (code !== 0) throw new Error('FFmpeg failed');
       const data = await ffmpeg.readFile(output);
@@ -584,6 +682,7 @@ $('convertMediaBtn').addEventListener('click', () => runJob('Converting media…
     } catch (err) {
       log(`Skipped ${file.name}: conversion failed (${err.message || 'unsupported codec'})`);
     } finally {
+      ffmpegProgressCallback = null;
       try { await ffmpeg.deleteFile(input); } catch { /* already gone */ }
       try { await ffmpeg.deleteFile(output); } catch { /* already gone */ }
     }
@@ -651,7 +750,9 @@ function objectsToCsv(rows) {
 // DOCX, spreadsheet, JSON, and CSV conversions.
 $('convertDocsBtn').addEventListener('click', () => runJob('Converting documents…', async () => {
   const docs = state.files.map((e) => e.file).filter((f) => ['docx', 'sheet'].includes(categoryOf(f)));
-  for (const file of docs) {
+  for (let i = 0; i < docs.length; i++) {
+    const file = docs[i];
+    setProgress((i / docs.length) * 100, `Converting ${file.name}… (${i + 1}/${docs.length})`);
     try {
       if (categoryOf(file) === 'docx') {
         await loadScript(LIBS.mammoth, () => window.mammoth);
@@ -665,13 +766,16 @@ $('convertDocsBtn').addEventListener('click', () => runJob('Converting documents
       }
       log(`Converted ${file.name}`);
     } catch (err) { log(`Skipped ${file.name}: ${err.message}`); }
+    setProgress(((i + 1) / docs.length) * 100, `Converting documents… ${i + 1}/${docs.length}`);
   }
 }));
 
 $('convertTextBtn').addEventListener('click', () => runJob('Converting data files…', async () => {
   const targets = state.files.map((e) => e.file)
     .filter((f) => ['json', 'csv'].includes(extOf(f.name)));
-  for (const file of targets) {
+  for (let i = 0; i < targets.length; i++) {
+    const file = targets[i];
+    setProgress((i / targets.length) * 100, `Converting ${file.name}… (${i + 1}/${targets.length})`);
     try {
       const text = await file.text();
       if (extOf(file.name) === 'json') {
@@ -696,6 +800,7 @@ $('convertTextBtn').addEventListener('click', () => runJob('Converting data file
       }
       log(`Converted ${file.name}`);
     } catch (err) { log(`Skipped ${file.name}: ${err.message}`); }
+    setProgress(((i + 1) / targets.length) * 100, `Converting data files… ${i + 1}/${targets.length}`);
   }
 }));
 
@@ -704,16 +809,375 @@ $('downloadAllBtn').addEventListener('click', () => runJob('Packing results…',
   const JSZip = await loadJsZip();
   const zip = new JSZip();
   const used = new Set();
-  for (const out of state.outputs) {
+  for (let i = 0; i < state.outputs.length; i++) {
+    const out = state.outputs[i];
+    setProgress((i / state.outputs.length) * 20, `Packing ${out.name}… (${i + 1}/${state.outputs.length})`);
     let name = out.name;
     let n = 1;
     while (used.has(name)) { used.add(name); name = `${baseOf(out.name)}-${n++}.${extOf(out.name)}`; }
     used.add(name);
     zip.file(name.replaceAll('/', '__'), out.blob);
   }
-  const blob = await zip.generateAsync({ type: 'blob' });
+  const blob = await zip.generateAsync({ type: 'blob' }, (meta) => {
+    setProgress(20 + meta.percent * 0.8, `Packing results… ${Math.round(meta.percent)}%`);
+  });
   downloadBlob(blob, 'converted-files.zip');
   log('Downloaded all results as converted-files.zip');
 }));
+
+// Transcripts: subtitles or pasted captions to markdown, and speech to text.
+const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.2';
+
+function cleanCaptionText(text) {
+  return String(text || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseTimestampToken(token) {
+  if (!token) return null;
+  const parts = String(token).trim().replace(',', '.').split(':');
+  if (!parts.length || parts.some((p) => Number.isNaN(parseFloat(p)))) return null;
+  return parts.reduce((total, part) => total * 60 + parseFloat(part), 0);
+}
+
+function formatTimestamp(seconds) {
+  if (seconds === null || seconds === undefined || Number.isNaN(seconds)) return '';
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const mm = String(m).padStart(2, '0');
+  const ss = String(sec).padStart(2, '0');
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function parseCueBlocks(text) {
+  const cues = [];
+  for (const block of text.replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    const idx = lines.findIndex((l) => l.includes('-->'));
+    if (idx < 0) continue;
+    const [startToken, endToken] = lines[idx].split('-->').map((p) => p.trim().split(/\s+/)[0]);
+    const cueText = cleanCaptionText(lines.slice(idx + 1).join(' '));
+    if (cueText) {
+      cues.push({
+        start: parseTimestampToken(startToken),
+        end: parseTimestampToken(endToken),
+        text: cueText,
+      });
+    }
+  }
+  return cues;
+}
+
+function parseTimedtextJson(text) {
+  const data = JSON.parse(text);
+  const cues = [];
+  for (const event of data.events || []) {
+    const cueText = cleanCaptionText((event.segs || []).map((s) => s.utf8 || '').join(''));
+    if (!cueText) continue;
+    const start = (event.tStartMs || 0) / 1000;
+    cues.push({
+      start,
+      end: event.dDurationMs ? start + event.dDurationMs / 1000 : null,
+      text: cueText,
+    });
+  }
+  return cues;
+}
+
+function parsePastedTranscript(text) {
+  const cues = [];
+  let pendingStart = null;
+  let plain = [];
+  const flushPlain = () => {
+    const joined = cleanCaptionText(plain.join(' '));
+    if (joined) cues.push({ start: null, end: null, text: joined });
+    plain = [];
+  };
+  const stampRe = /^(\d{1,2}:\d{2}(?::\d{2})?(?:[.,]\d{1,3})?)\s*(.*)$/;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) { flushPlain(); pendingStart = null; continue; }
+    const match = line.match(stampRe);
+    if (match && !match[2]) {
+      flushPlain();
+      pendingStart = parseTimestampToken(match[1]);
+    } else if (match && match[2]) {
+      flushPlain();
+      cues.push({ start: parseTimestampToken(match[1]), end: null, text: cleanCaptionText(match[2]) });
+      pendingStart = null;
+    } else if (pendingStart !== null) {
+      cues.push({ start: pendingStart, end: null, text: cleanCaptionText(line) });
+      pendingStart = null;
+    } else {
+      plain.push(line);
+    }
+  }
+  flushPlain();
+  return cues;
+}
+
+function dedupeCues(cues) {
+  const out = [];
+  for (const cue of cues) {
+    const words = cue.text.split(/\s+/).filter(Boolean);
+    if (!words.length) continue;
+    if (out.length) {
+      const last = out[out.length - 1];
+      const lastWords = last.text.split(/\s+/).filter(Boolean);
+      let overlap = 0;
+      const maxK = Math.min(lastWords.length, words.length);
+      for (let k = maxK; k > 0; k--) {
+        if (lastWords.slice(-k).join(' ') === words.slice(0, k).join(' ')) { overlap = k; break; }
+      }
+      if (overlap === words.length) {
+        const withinWindow = cue.start === null || last.end === null || cue.start <= last.end + 0.5;
+        if (withinWindow) continue;
+      } else if (overlap > 0) {
+        last.text = `${last.text} ${words.slice(overlap).join(' ')}`;
+        if (cue.end !== null && cue.end !== undefined) last.end = cue.end;
+        continue;
+      }
+    }
+    out.push({ ...cue, text: words.join(' ') });
+  }
+  return out;
+}
+
+function cuesToMarkdown(cues, title, format) {
+  const lines = [`# ${title || 'Transcript'}`, ''];
+  if (format === 'paragraphs') {
+    let paragraph = '';
+    const flush = () => { if (paragraph) { lines.push(paragraph, ''); paragraph = ''; } };
+    for (const cue of cues) {
+      paragraph = paragraph ? `${paragraph} ${cue.text}` : cue.text;
+      if (paragraph.length > 260 || /[.!?]["')\]]?$/.test(paragraph)) flush();
+    }
+    flush();
+  } else {
+    for (const cue of cues) {
+      lines.push(cue.start === null || cue.start === undefined
+        ? cue.text
+        : `[${formatTimestamp(cue.start)}] ${cue.text}`);
+    }
+  }
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+function showChosenFile(inputId, labelId) {
+  const input = $(inputId);
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    $(labelId).textContent = file ? `${file.name} (${formatBytes(file.size)})` : '';
+  });
+}
+showChosenFile('speechFileInput', 'speechFileName');
+showChosenFile('subtitleFileInput', 'subtitleFileName');
+
+$('convertTranscriptBtn').addEventListener('click', () => runJob('Making markdown transcript…', async () => {
+  const file = $('subtitleFileInput').files?.[0];
+  const pasted = $('transcriptPaste').value;
+  const text = file ? await file.text() : pasted;
+  if (!text.trim()) throw new Error('Choose a subtitle file or paste caption text first.');
+  setProgress(20, 'Parsing captions…');
+  await yieldToBrowser();
+
+  let cues;
+  const trimmed = text.trim();
+  if (file && extOf(file.name) === 'json' || trimmed.startsWith('{')) {
+    try { cues = parseTimedtextJson(text); }
+    catch { cues = parseCueBlocks(text); }
+  } else if (text.includes('-->')) {
+    cues = parseCueBlocks(text);
+  } else {
+    cues = parsePastedTranscript(text);
+  }
+  setProgress(55, 'Cleaning up caption lines…');
+  await yieldToBrowser();
+  if ($('dedupeCaptions').checked) cues = dedupeCues(cues);
+  cues = cues.filter((c) => c.text);
+  if (!cues.length) throw new Error('No captions or transcript text were found in that input.');
+
+  setProgress(80, 'Formatting markdown…');
+  await yieldToBrowser();
+  const title = $('transcriptTitle').value.trim() || (file ? baseOf(file.name) : 'Transcript');
+  const outName = file ? `${baseOf(file.name)}.md` : 'transcript.md';
+  addOutput(new Blob([cuesToMarkdown(cues, title, $('transcriptFormat').value)],
+    { type: 'text/markdown;charset=utf-8' }), outName);
+  log(`Made ${outName} from ${file ? file.name : 'pasted text'}`);
+  setProgress(100, 'Done.');
+}));
+
+async function decodeSpeechAudio(file) {
+  const ffmpeg = await ensureFfmpeg();
+  const ext = (extOf(file.name) || 'media').replace(/[^a-z0-9]/gi, '') || 'media';
+  const input = `speech-input.${ext}`;
+  const output = 'speech-output.wav';
+  await ffmpeg.writeFile(input, new Uint8Array(await file.arrayBuffer()));
+  try {
+    ffmpegProgressCallback = (p) => {
+      setProgress(5 + Math.round(p * 10), `Preparing the audio… ${Math.round(p * 100)}%`);
+    };
+    const code = await ffmpeg.exec(['-y', '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-f', 'wav', output]);
+    if (code !== 0) throw new Error('FFmpeg could not read this file');
+    const data = await ffmpeg.readFile(output);
+    const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const probe = new OfflineCtx(1, 1, 16000);
+    let decoded;
+    try {
+      decoded = await probe.decodeAudioData(buffer.slice(0));
+    } catch {
+      decoded = await new (window.AudioContext || window.webkitAudioContext)().decodeAudioData(buffer.slice(0));
+    }
+    if (decoded.sampleRate === 16000) return decoded.getChannelData(0);
+    const ctx = new OfflineCtx(1, Math.ceil(decoded.duration * 16000), 16000);
+    const source = ctx.createBufferSource();
+    source.buffer = decoded;
+    source.connect(ctx.destination);
+    source.start();
+    return (await ctx.startRendering()).getChannelData(0);
+  } finally {
+    ffmpegProgressCallback = null;
+    try { await ffmpeg.deleteFile(input); } catch { /* already gone */ }
+    try { await ffmpeg.deleteFile(output); } catch { /* already gone */ }
+  }
+}
+
+let speechTranscriber = null;
+let speechModelId = '';
+
+async function loadTranscriber(modelId, onProgress) {
+  if (speechTranscriber && speechModelId === modelId) return speechTranscriber;
+  const { pipeline, env } = await import(TRANSFORMERS_URL);
+  if (env) {
+    env.allowLocalModels = false;
+    if (env.backends?.onnx?.wasm) env.backends.onnx.wasm.numThreads = 1;
+  }
+  const options = { dtype: 'q8', progress_callback: onProgress };
+  try {
+    speechTranscriber = await pipeline('automatic-speech-recognition', modelId, options);
+  } catch {
+    speechTranscriber = await pipeline('automatic-speech-recognition', modelId, { ...options, device: 'wasm' });
+  }
+  speechModelId = modelId;
+  return speechTranscriber;
+}
+
+$('transcribeBtn').addEventListener('click', () => runJob('Transcribing speech…', async () => {
+  const file = $('speechFileInput').files?.[0];
+  if (!file) throw new Error('Choose an audio or video file first.');
+
+  setProgress(5, 'Preparing the audio…');
+  const audio = await decodeSpeechAudio(file);
+
+  setProgress(10, 'Downloading the speech model. This only happens the first time you pick this model…');
+  const transcriber = await loadTranscriber($('whisperModel').value, (info) => {
+    if (info.status === 'progress' || info.status === 'progress_total') {
+      const pct = typeof info.progress === 'number' ? info.progress : 0;
+      setProgress(15 + Math.round(pct * 0.35), `Downloading the speech model… ${Math.round(pct)}%`);
+    }
+  });
+
+  startElapsedTimer('Transcribing…');
+  const result = await transcriber(audio, {
+    chunk_length_s: 30,
+    stride_length_s: 5,
+    return_timestamps: true,
+  });
+
+  let cues = [];
+  if (Array.isArray(result?.chunks)) {
+    cues = result.chunks
+      .map((c) => ({ start: c.timestamp?.[0] ?? null, end: c.timestamp?.[1] ?? null, text: cleanCaptionText(c.text || '') }))
+      .filter((c) => c.text);
+  } else if (result?.text) {
+    cues = [{ start: null, end: null, text: cleanCaptionText(result.text) }];
+  }
+  if (!cues.length) throw new Error('No speech was found in this file.');
+
+  stopElapsedTimer();
+  setProgress(90, 'Formatting transcript…');
+  const title = $('transcriptTitle').value.trim() || baseOf(file.name);
+  addOutput(new Blob([cuesToMarkdown(cues, title, $('speechFormat').value)],
+    { type: 'text/markdown;charset=utf-8' }), `${baseOf(file.name)}.md`);
+  log(`Created transcript from ${file.name}`);
+  setProgress(100, 'Done.');
+}));
+
+// Theme toggle. The system preference applies until the user picks a theme.
+const themeToggle = $('themeToggle');
+const systemThemeQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+function currentTheme() {
+  return document.documentElement.dataset.theme
+    || (systemThemeQuery.matches ? 'dark' : 'light');
+}
+
+function syncThemeToggle() {
+  const dark = currentTheme() === 'dark';
+  const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+  themeToggle.setAttribute('aria-label', label);
+  themeToggle.title = label;
+}
+
+themeToggle.addEventListener('click', () => {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('file-converter-theme', next); } catch { /* private mode */ }
+  syncThemeToggle();
+});
+
+if (systemThemeQuery.addEventListener) {
+  systemThemeQuery.addEventListener('change', () => {
+    let saved = null;
+    try { saved = localStorage.getItem('file-converter-theme'); } catch { /* ignore */ }
+    if (!saved) {
+      document.documentElement.dataset.theme = systemThemeQuery.matches ? 'dark' : 'light';
+      syncThemeToggle();
+    }
+  });
+}
+syncThemeToggle();
+
+// Files / Transcripts tabs. Progress and results stay visible below both panels.
+const tabButtons = [...document.querySelectorAll('[role="tab"]')];
+
+function activateTab(name, focus = false) {
+  for (const btn of tabButtons) {
+    const active = btn.dataset.tab === name;
+    btn.setAttribute('aria-selected', String(active));
+    btn.tabIndex = active ? 0 : -1;
+    if (active && focus) btn.focus();
+  }
+  $('filesPanel').hidden = name !== 'files';
+  $('transcriptsPanel').hidden = name !== 'transcripts';
+}
+
+for (const btn of tabButtons) {
+  btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+}
+
+document.querySelector('.tabs').addEventListener('keydown', (event) => {
+  const current = tabButtons.findIndex((b) => b.dataset.tab === (document.querySelector('[aria-selected="true"]')?.dataset.tab));
+  let next = null;
+  if (event.key === 'ArrowRight') next = (current + 1) % tabButtons.length;
+  else if (event.key === 'ArrowLeft') next = (current - 1 + tabButtons.length) % tabButtons.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = tabButtons.length - 1;
+  if (next !== null) {
+    event.preventDefault();
+    activateTab(tabButtons[next].dataset.tab, true);
+  }
+});
 
 renderAll();

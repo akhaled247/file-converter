@@ -9,6 +9,17 @@
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16x16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
+  <script>
+    try {
+      var savedTheme = localStorage.getItem('file-converter-theme');
+      if (savedTheme === 'dark' || savedTheme === 'light') {
+        document.documentElement.dataset.theme = savedTheme;
+      } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    } catch (e) { /* fall back to the light theme */ }
+  </script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6/css/all.min.css" crossorigin="anonymous">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&amp;family=Playfair+Display:ital,wght@0,400..900;1,400..900&amp;display=swap" rel="stylesheet">
@@ -16,6 +27,17 @@
 </head>
 <body>
   <main class="container">
+    <div class="top-tools">
+      <button type="button" id="themeToggle" class="btn theme-toggle" title="Switch theme" aria-label="Switch to dark theme">
+        <i class="fa-solid fa-moon icon-moon" aria-hidden="true"></i>
+        <i class="fa-solid fa-sun icon-sun" aria-hidden="true"></i>
+      </button>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Tools">
+      <button type="button" role="tab" id="filesTab" class="tab-btn" data-tab="files" aria-selected="true" aria-controls="filesPanel">Files</button>
+      <button type="button" role="tab" id="transcriptsTab" class="tab-btn" data-tab="transcripts" aria-selected="false" aria-controls="transcriptsPanel" tabindex="-1">Transcripts</button>
+    </nav>
+    <div id="filesPanel" role="tabpanel" aria-labelledby="filesTab">
     <section id="dropzone" tabindex="0" aria-label="File drop zone">
       <input id="fileInput" type="file" multiple hidden>
       <div class="drop-icon" aria-hidden="true">⇪</div>
@@ -146,9 +168,10 @@
         </article>
       </div>
     </section>
+    </div>
 
     <section id="progressWrap" class="progress-wrap" hidden>
-      <div class="progress-track"><div id="progressBar"></div></div>
+      <div class="progress-track" id="progressTrack" role="progressbar" aria-label="Conversion progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progressBar"></div></div>
       <p id="statusText" role="status" aria-live="polite"></p>
       <ul id="logList" class="log-list"></ul>
     </section>
@@ -161,19 +184,120 @@
       <ul id="outputList" class="file-list"></ul>
     </section>
 
-    <section class="features">
-      <div class="feature">
-        <h3>Your files stay put</h3>
-        <p>The page reads each file locally and converts it in the tab. Only the converter libraries are downloaded.</p>
+    <div id="transcriptsPanel" role="tabpanel" aria-labelledby="transcriptsTab" hidden>
+      <div class="section-head">
+        <h2>Transcripts</h2>
       </div>
-      <div class="feature">
-        <h3>No server quotas</h3>
-        <p>There is no upload queue and no hourly limit. How much you can batch at once depends on your browser's memory.</p>
+      <div class="field-row">
+        <label>Title for the transcript (optional)
+          <input type="text" id="transcriptTitle" placeholder="The file name is used if this is blank">
+        </label>
       </div>
-      <div class="feature">
-        <h3>Limits</h3>
-        <p>Very large files can exhaust tab memory. HEIC photos may not decode outside Safari. PDF to Word conversion is not included because it needs a server.</p>
+      <div class="tool-grid">
+        <article class="card">
+          <h3>Speech to text</h3>
+          <p class="card-note">
+            Pick an audio or video file. A speech model in this tab turns the sound into text.
+            The first run downloads the model, so it takes longer than usual.
+            Long files also take a while to process.
+          </p>
+          <div class="field-row">
+            <label>Audio or video file
+              <input type="file" id="speechFileInput" accept="audio/*,video/*">
+            </label>
+          </div>
+          <p class="card-note" id="speechFileName" aria-live="polite"></p>
+          <div class="field-row">
+            <label>Model
+              <select id="whisperModel">
+                <option value="Xenova/whisper-tiny.en" selected>Fast. Smaller download, English only</option>
+                <option value="Xenova/whisper-tiny">Fast. Smaller download, other languages</option>
+                <option value="Xenova/whisper-base.en">Balanced. Bigger download, usually more accurate</option>
+              </select>
+            </label>
+            <label>Output style
+              <select id="speechFormat">
+                <option value="timestamps" selected>With timestamps</option>
+                <option value="paragraphs">Paragraphs, no timestamps</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" id="transcribeBtn" class="btn primary">Create transcript</button>
+        </article>
+
+        <article class="card">
+          <h3>Subtitles or pasted captions</h3>
+          <p class="card-note">
+            Upload a subtitle file (.srt, .vtt, or YouTube timedtext .json), or paste caption
+            text below. This option only reformats text that already exists. It does not listen to any audio.
+          </p>
+          <div class="field-row">
+            <label>Subtitle file
+              <input type="file" id="subtitleFileInput" accept=".srt,.vtt,.json,.txt">
+            </label>
+          </div>
+          <p class="card-note" id="subtitleFileName" aria-live="polite"></p>
+          <label class="paste-label">Or paste caption text
+            <textarea id="transcriptPaste" rows="8" placeholder="Paste the text you copied from a transcript panel here."></textarea>
+          </label>
+          <div class="field-row">
+            <label>Output style
+              <select id="transcriptFormat">
+                <option value="timestamps" selected>One caption per line, with timestamps</option>
+                <option value="paragraphs">Paragraphs, no timestamps</option>
+              </select>
+            </label>
+            <label class="check-label">
+              <span><input type="checkbox" id="dedupeCaptions" checked> Clean up repeated lines from auto captions</span>
+            </label>
+          </div>
+          <button type="button" id="convertTranscriptBtn" class="btn primary">Make markdown transcript</button>
+        </article>
       </div>
+    </div>
+
+    <section class="about">
+      <div class="section-head">
+        <h2>What this page can do</h2>
+      </div>
+      <p>
+        Add files above, pick a conversion, and download the result. Conversions run in this tab.
+        Files are not uploaded anywhere, and there is no account or waiting queue.
+      </p>
+      <div class="about-grid">
+        <div>
+          <h3>Pictures</h3>
+          <p>You can change a picture between PNG, JPG, and WebP, make it smaller, or lower its quality to reduce the file size. You can also put several pictures into one PDF.</p>
+        </div>
+        <div>
+          <h3>PDF documents</h3>
+          <p>You can join PDFs into one file, split a PDF into single pages, rotate pages, turn pages into pictures, or pull the text out of a PDF. Text extraction works when the PDF already contains real text. Scanned pages usually contain only a picture, so they can come out empty.</p>
+        </div>
+        <div>
+          <h3>Music and video</h3>
+          <p>You can change audio and video formats. You can also take the soundtrack out of a video and save it as an audio file. The first media conversion downloads FFmpeg, which is the tool that does this work.</p>
+        </div>
+        <div>
+          <h3>ZIP files</h3>
+          <p>A ZIP file bundles several files into one file. You can bundle the selected files into a ZIP, and you can unpack a ZIP back into its separate files.</p>
+        </div>
+        <div>
+          <h3>Word, spreadsheets, and data files</h3>
+          <p>Word documents (.docx) can be turned into plain text. Spreadsheets can be saved as CSV, which is spreadsheet data stored as plain text. JSON and CSV files can be converted back and forth, and a CSV file can also be saved as an Excel spreadsheet (.xlsx).</p>
+        </div>
+        <div>
+          <h3>Transcripts</h3>
+          <p>The transcript section above turns spoken audio or video into text. It can also reformat subtitle files and pasted caption text. Both options save a markdown file, with timestamps if you want them.</p>
+        </div>
+      </div>
+      <h3>Limits worth knowing</h3>
+      <ul class="about-limits">
+        <li>Conversions run in this tab, so very large files can use a lot of memory and may fail on smaller devices.</li>
+        <li>Results are download links on this page. They disappear when you close the tab, so download what you need before closing it.</li>
+        <li>HEIC photos only open in browsers that support that format, such as Safari.</li>
+        <li>PDF to Word conversion is not offered. Doing page layouts well needs a server program, and this page has no server.</li>
+        <li>Speech transcription downloads a model on first use and can be slow. Shorter and clearer recordings work best.</li>
+      </ul>
     </section>
   </main>
 
